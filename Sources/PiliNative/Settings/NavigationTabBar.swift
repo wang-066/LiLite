@@ -11,6 +11,7 @@ struct NavigationTabBarProbe: UIViewControllerRepresentable {
   static func dismantleUIViewController(_ controller: Probe, coordinator: ()) {
     controller.generation &+= 1
     controller.changed = { _ in }
+    controller.removeLiftOverlay()
   }
 
   final class Probe: UIViewController {
@@ -49,6 +50,7 @@ struct NavigationTabBarProbe: UIViewControllerRepresentable {
     }
 
     private func observe() {
+      removeLiftOverlay()
       guard let nav = navigationController, let tabs = nav.tabBarController,
         let root = nav.viewControllers.first else { return }
       generation &+= 1
@@ -85,7 +87,12 @@ struct NavigationTabBarProbe: UIViewControllerRepresentable {
       if !hide, let picture = pinGhost(on: root, nav: nav, tabs: tabs) {
         let ghostFrame = self.ghost?.frame ?? picture.frame
         // Lift the picture once the real bar is drawn in its place.
-        let lift = { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { picture.removeFromSuperview() } }
+        let lift = { [weak self] in
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            if let self, self.liftOverlay === picture { self.liftOverlay = nil }
+            picture.removeFromSuperview()
+          }
+        }
         transition.animate(alongsideTransition: nil) { [weak self, weak nav] context in
           guard let self, let nav, self.generation == ticket else { lift(); return }
           let hidden = nav.topViewController !== nav.viewControllers.first
@@ -100,10 +107,12 @@ struct NavigationTabBarProbe: UIViewControllerRepresentable {
             // The real glass bar samples what is behind it. Keep the old bar's picture above it
             // until the glass settles, instead of leaving the picture underneath, which makes
             // the returning bar flash white for the lift delay.
+            self.removeLiftOverlay()
             picture.removeFromSuperview()
             picture.frame = ghostFrame
             tabs.view.addSubview(picture)
             tabs.view.bringSubviewToFront(picture)
+            self.liftOverlay = picture
           }
           bar.alpha = 1
           if #available(iOS 18, *) { tabs.setTabBarHidden(false, animated: false) }
@@ -148,6 +157,11 @@ struct NavigationTabBarProbe: UIViewControllerRepresentable {
     /// A picture of the bar as the root page left it, where it sat in the tab controller, and the
     /// controller's size then (a turned device invalidates it).
     private var ghost: (view: UIView, frame: CGRect, size: CGSize)?
+    private weak var liftOverlay: UIView?
+    func removeLiftOverlay() {
+      liftOverlay?.removeFromSuperview()
+      liftOverlay = nil
+    }
     private func keepGhost(of bar: UITabBar, in tabs: UITabBarController) -> Bool {
       ghost?.view.removeFromSuperview()
       ghost = nil
