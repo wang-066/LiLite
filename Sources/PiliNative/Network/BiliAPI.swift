@@ -95,18 +95,24 @@ actor BiliAPI {
     expectedAccount: String? = nil, as: T.Type
   ) async throws -> T {
     let bytes = try await fetch(path, q, host: host, expectedAccount: expectedAccount)
+    let decoder = JSONDecoder()
     do {
+      let envelope = try decoder.decode(Envelope<T>.self, from: bytes)
+      guard envelope.code == 0 else {
+        DiagnosticJournal.network(path, "服务返回", envelope.code)
+        throw ServiceError.readFailure(path,fields:q,code:envelope.code,message:envelope.message ?? "请求失败（\(envelope.code)）")
+      }
+      guard let payload = envelope.data ?? envelope.result
+      else { throw ServiceError("没有返回数据") }
+      return payload
+    } catch let error as DecodingError {
       // On error Bilibili sometimes returns a different shape for data.
-      let status = try JSONDecoder().decode(Status.self, from: bytes)
-      guard status.code == 0 else {
+      if let status = try? decoder.decode(Status.self, from: bytes), status.code != 0 {
         DiagnosticJournal.network(path, "服务返回", status.code)
         throw ServiceError.readFailure(path,fields:q,code:status.code,message:status.message ?? "请求失败（\(status.code)）")
       }
+      throw error
     }
-    let envelope = try JSONDecoder().decode(Envelope<T>.self, from: bytes)
-    guard let payload = envelope.data ?? envelope.result
-    else { throw ServiceError("没有返回数据") }
-    return payload
   }
   private struct Status: Decodable {
     let code: Int

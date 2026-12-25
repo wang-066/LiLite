@@ -1027,7 +1027,7 @@ final class PlayerModel: ObservableObject {
       if action == .advanced { return }
       if action == .restart {
         let ok = await engine.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
-        if ok && itemStamp == stamp { seconds = 0; engine.play(); playing = true }
+        if ok && itemStamp == stamp { seconds = 0; startPlayback(); playing = true }
         return
       }
     }
@@ -1058,7 +1058,7 @@ final class PlayerModel: ObservableObject {
             self.seek(length.isFinite && length > 0 ? min(resume, max(0, length - 0.25)) : resume)
             self.resumeAt = 0
           }
-          if autoplay && self.wantsStart { self.player.play() }
+          if autoplay && self.wantsStart { self.startPlayback() }
         case .failed: self.fail(item.error?.localizedDescription)
         default: break
         }
@@ -1113,7 +1113,7 @@ final class PlayerModel: ObservableObject {
               to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
             if ok && self.itemStamp == stamp {
               self.seconds = 0
-              self.player.play()
+              self.startPlayback()
               self.playing = true
             }
             return
@@ -1248,6 +1248,12 @@ final class PlayerModel: ObservableObject {
       }, seek: { [weak self] in self?.seek($0) }, next: step.map { change in { change(true) } },
       previous: step.map { change in { change(false) } })
   }
+  private func startPlayback() {
+    guard let item = engine.playbackItem else { return }
+    if let playerItem = item as? AVPlayerItem, playerItem.status == .failed { return }
+    VideoTransport.activateAudioSession()
+    engine.play()
+  }
   func toggle() {
     VideoScenePause.shared.userIntent(engine)
     if engine.timeControlStatus != .paused {
@@ -1259,7 +1265,7 @@ final class PlayerModel: ObservableObject {
       wantsStart = true
       ListenQueue.shared.stop()
       if duration > 0 && seconds >= duration - 0.4 { seek(0) }
-      engine.play()
+      startPlayback()
       playing = true
     }
   }
@@ -1284,7 +1290,7 @@ final class PlayerModel: ObservableObject {
     guard ok, !Task.isCancelled, itemStamp == stamp, pendingSeek == request, wantsStart, engine.playbackItem === item else { return }
     seconds = t
     ListenQueue.shared.stop()
-    engine.play(); playing = true
+    startPlayback(); playing = true
   }
   func seek(_ t: Double) {
     guard t.isFinite, let item = engine.playbackItem else { return }
