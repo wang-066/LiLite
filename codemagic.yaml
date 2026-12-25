@@ -17,6 +17,8 @@ workflows:
       - name: Install native build tools
         script: |
           brew install meson ninja pkg-config nasm
+          python3 --version
+          python3 -m pip install --break-system-packages jinja2
       - name: Build unsigned IPA
         script: |
           bash build.sh --release
