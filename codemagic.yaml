@@ -19,6 +19,9 @@ workflows:
           brew install meson ninja pkg-config nasm
           python3 --version
           python3 -m pip install --break-system-packages jinja2
+          if [ -x /opt/homebrew/bin/python3.15 ]; then
+            /opt/homebrew/bin/python3.15 -m pip install --break-system-packages jinja2
+          fi
       - name: Build unsigned IPA
         script: |
           bash build.sh --release
