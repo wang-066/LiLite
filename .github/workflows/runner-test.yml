@@ -1,0 +1,24 @@
+name: Runner Diagnostic
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/runner-test.yml'
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Linux echo
+        run: echo "Linux runner works"
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 8
+    steps:
+      - name: macOS echo
+        run: echo "macOS runner works"
