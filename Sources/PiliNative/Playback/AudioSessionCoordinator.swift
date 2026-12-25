@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import UIKit
 
 /// One owner for the app's audio session activation state. Players announce an intent to play
 /// before starting; observed engines keep the session active while they are actually playing.
@@ -17,6 +18,9 @@ import Foundation
   private var starting: Set<ObjectIdentifier> = []
   private var startTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
   private var offTask: Task<Void, Never>?
+  private var handoffs = 0
+  private var handoffTask: Task<Void, Never>?
+  private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
   private var notes: [NSObjectProtocol] = []
   private var active = false
   private var interrupted = false
@@ -43,6 +47,48 @@ import Foundation
           Task { @MainActor in self?.inactive() }
         })
     }
+  }
+
+  /// Hold the session while a finished queue item hands off to the next. This is an explicit
+  /// lease so an idle ListenQueue player never pins the session for the whole app lifetime.
+  func beginHandoff() {
+    handoffs += 1
+    if backgroundTask == .invalid {
+      backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Pili next item") {
+        [weak self] in
+        Task { @MainActor in
+          guard let self else { return }
+          self.endBackgroundHandoff()
+          self.handoffs = 0
+          self.handoffTask?.cancel()
+          self.handoffTask = nil
+          self.reconcile()
+        }
+      }
+    }
+    handoffTask?.cancel()
+    handoffTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .seconds(30))
+      guard !Task.isCancelled, let self else { return }
+      self.handoffs = 0
+      self.handoffTask = nil
+      self.endBackgroundHandoff()
+      self.reconcile()
+    }
+    reconcile()
+  }
+  func endHandoff() {
+    guard handoffs > 0 else { return }
+    handoffs = 0
+    handoffTask?.cancel()
+    handoffTask = nil
+    endBackgroundHandoff()
+    reconcile()
+  }
+  private func endBackgroundHandoff() {
+    guard backgroundTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(backgroundTask)
+    backgroundTask = .invalid
   }
 
   private func interruption(_ note: Notification) {
@@ -123,6 +169,10 @@ import Foundation
     starting.removeAll()
     for task in startTasks.values { task.cancel() }
     startTasks.removeAll()
+    handoffs = 0
+    handoffTask?.cancel()
+    handoffTask = nil
+    endBackgroundHandoff()
     offTask?.cancel()
     offTask = nil
     deactivate()
@@ -148,7 +198,8 @@ import Foundation
       }
     }
     let wantsActive =
-      !starting.isEmpty || observed.values.contains { ($0.engine?.timeControlStatus ?? .paused) != .paused }
+      handoffs > 0 || !starting.isEmpty
+      || observed.values.contains { ($0.engine?.timeControlStatus ?? .paused) != .paused }
     if interrupted || forcedOff {
       offTask?.cancel()
       offTask = nil
@@ -183,7 +234,7 @@ import Foundation
       self.offTask = nil
       guard !self.interrupted, !self.forcedOff else { return }
       let wants =
-        !self.starting.isEmpty
+        self.handoffs > 0 || !self.starting.isEmpty
         || self.observed.values.contains { ($0.engine?.timeControlStatus ?? .paused) != .paused }
       if !wants {
         self.deactivate()

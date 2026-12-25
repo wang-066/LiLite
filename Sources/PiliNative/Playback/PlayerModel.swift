@@ -1008,6 +1008,7 @@ final class PlayerModel: ObservableObject {
     wantsStart = autoplay
     mpv.load(video: video, audio: audio, reference: reference, start: max(0, resume),
       autoplay: autoplay, volume: volume)
+    endHandoff()
     resumeAt = 0
     guard let item = mpv.currentItem else { return }
     mpv.onUpdate = { [weak self, weak mpv] in
@@ -1046,7 +1047,11 @@ final class PlayerModel: ObservableObject {
       let mode = preferences.repeatMode
       var action = NextPlayback.end
       if mode == .one { action = .restart }
-      else if mode != .pause, let next = queueEnd { action = await next(mode, { [weak self] in self?.itemStamp == stamp }) }
+      else if mode != .pause, let next = queueEnd {
+        beginHandoff()
+        action = await next(mode, { [weak self] in self?.itemStamp == stamp })
+      }
+      if action == .end { endHandoff() }
       guard itemStamp == stamp else { return }
       if action == .advanced { return }
       if action == .restart {
@@ -1128,8 +1133,10 @@ final class PlayerModel: ObservableObject {
           if mode == .one {
             action = .restart
           } else if mode != .pause, let next = self.queueEnd {
+            self.beginHandoff()
             action = await next(mode, { [weak self] in self?.itemStamp == stamp })
           }
+          if action == .end { self.endHandoff() }
           guard self.itemStamp == stamp else { return }
           if action == .advanced { return }
           if action == .restart {
@@ -1158,6 +1165,7 @@ final class PlayerModel: ObservableObject {
     return error is CancellationError
   }
   private func fail(_ message: String?) {
+    endHandoff()
     if recoveringItem == itemStamp { return }
     if ready { wantsStart = playing }
     ready = false
@@ -1272,10 +1280,22 @@ final class PlayerModel: ObservableObject {
       }, seek: { [weak self] in self?.seek($0) }, next: step.map { change in { change(true) } },
       previous: step.map { change in { change(false) } })
   }
+  private var handoffHeld = false
+  private func beginHandoff() {
+    guard !handoffHeld else { return }
+    handoffHeld = true
+    AudioSessionCoordinator.shared.beginHandoff()
+  }
+  private func endHandoff() {
+    guard handoffHeld else { return }
+    handoffHeld = false
+    AudioSessionCoordinator.shared.endHandoff()
+  }
   private func startPlayback() {
     guard let item = engine.playbackItem else { return }
     if let playerItem = item as? AVPlayerItem, playerItem.status == .failed { return }
     AudioSessionCoordinator.shared.willPlay(engine)
+    endHandoff()
     engine.play()
   }
   func toggle() {
@@ -1364,6 +1384,7 @@ final class PlayerModel: ObservableObject {
     loader = nil
   }
   func leavePlaybackPage() {
+    endHandoff()
     if ready, let memoryID, let activeVideoOwner {
       let time = engine.currentTime().seconds
       pageReturn = (memoryID, activeVideoOwner, time.isFinite ? max(0, time) : seconds, playing)

@@ -107,24 +107,27 @@ struct NavigationTabBarProbe: UIViewControllerRepresentable {
             // The real glass bar samples what is behind it. Keep the old bar's picture above it
             // until the glass settles, instead of leaving the picture underneath, which makes
             // the returning bar flash white for the lift delay.
-            self.removeLiftOverlay()
-            picture.removeFromSuperview()
-            picture.frame = ghostFrame
-            tabs.view.addSubview(picture)
-            tabs.view.bringSubviewToFront(picture)
-            self.liftOverlay = picture
+            self.showLiftOverlay(picture, frame: ghostFrame, in: tabs)
           }
           bar.alpha = 1
           if #available(iOS 18, *) { tabs.setTabBarHidden(false, animated: false) }
           self.changed(false)
-          lift()
+          if #available(iOS 26, *) {
+            tabs.view.bringSubviewToFront(picture)
+          } else {
+            lift()
+          }
         }
         return
       }
       if transition.initiallyInteractive {
         // Changing SwiftUI toolbar visibility resizes both hosting controllers and their
         // pagers. Keep that layout stable until the system finishes or cancels the swipe.
-        transition.animate(alongsideTransition: hide ? { _ in bar.alpha = 0 } : nil) { [weak self, weak nav] _ in
+        if !hide {
+          bar.alpha = 0
+          if #available(iOS 18, *) { tabs.setTabBarHidden(false, animated: false) }
+        }
+        transition.animate(alongsideTransition: hide ? { _ in bar.alpha = 0 } : { _ in bar.alpha = 1 }) { [weak self, weak nav] _ in
           guard let self, let nav, self.generation == ticket else { return }
           let hidden = nav.topViewController !== nav.viewControllers.first
           bar.alpha = hidden ? 0 : 1
@@ -145,6 +148,7 @@ struct NavigationTabBarProbe: UIViewControllerRepresentable {
         // Pop back to the root: make the bar present but transparent, then let its opacity follow
         // the interactive gesture. A cancelled swipe fades it back out and keeps it hidden.
         bar.alpha = 0
+        if #available(iOS 18, *) { tabs.setTabBarHidden(false, animated: false) }
         publish(false, ticket: ticket)
         transition.animate(alongsideTransition: { _ in bar.alpha = 1 }) { [weak self, weak nav] context in
           guard let self, let nav, self.generation == ticket else { return }
@@ -162,9 +166,25 @@ struct NavigationTabBarProbe: UIViewControllerRepresentable {
       liftOverlay?.removeFromSuperview()
       liftOverlay = nil
     }
+    private func showLiftOverlay(_ picture: UIView, frame: CGRect, in tabs: UITabBarController) {
+      removeLiftOverlay()
+      picture.removeFromSuperview()
+      picture.frame = frame
+      tabs.view.addSubview(picture)
+      tabs.view.bringSubviewToFront(picture)
+      liftOverlay = picture
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self, weak picture] in
+        guard let self, let picture, self.liftOverlay === picture else { return }
+        self.liftOverlay = nil
+        picture.removeFromSuperview()
+      }
+    }
     private func keepGhost(of bar: UITabBar, in tabs: UITabBarController) -> Bool {
       ghost?.view.removeFromSuperview()
       ghost = nil
+      // The iOS 26 glass bar's snapshot comes out white when restored; use the real bar's
+      // fade instead. Opaque bars on older systems still use the snapshot.
+      if #available(iOS 26, *) { return false }
       guard bar.window != nil, !bar.isHidden, bar.alpha > 0.5, bar.bounds.width > 0 else { return false }
       let frame = bar.convert(bar.bounds, to: tabs.view)
       // The screen there, not the bar alone: the bar's glass is drawn from what lies behind it,
@@ -191,7 +211,19 @@ struct NavigationTabBarProbe: UIViewControllerRepresentable {
       guard let nav = navigationController, let tabs = nav.tabBarController else { return }
       generation &+= 1
       let hidden = nav.topViewController !== nav.viewControllers.first
-      if !hidden { tabs.tabBar.alpha = 1 }
+      if !hidden {
+        tabs.tabBar.alpha = 1
+        if let ghost = ghost {
+          self.ghost = nil
+          if #available(iOS 26, *) {
+            showLiftOverlay(ghost.view, frame: ghost.frame, in: tabs)
+          } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+              ghost.view.removeFromSuperview()
+            }
+          }
+        }
+      }
       publish(hidden, ticket: generation)
     }
     private func publish(_ hidden: Bool, ticket: Int) {
