@@ -17,7 +17,7 @@ struct PlayerPreferenceValues: Codable {
     "theater.actionBar",
     "play.reverseFirst", "detail.argue",
     "detail.expandIntro", "detail.expandWide",
-    "badge.periodic",
+    "badge.periodic", UnreadTotals.hideHomeBadgesKey,
     "social.verifyReply", "social.verifyPost", "social.dispute",
     "social.interaction",
     "social.actionBar", "social.allFollowed",

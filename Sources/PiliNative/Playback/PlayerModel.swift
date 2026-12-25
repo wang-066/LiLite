@@ -60,10 +60,16 @@ final class PlayerModel: ObservableObject {
       }
     }
   }
+  deinit {
+    let engine = self.engine
+    Task { @MainActor in AudioSessionCoordinator.shared.unobserve(engine) }
+  }
   init() {
     engine = PlaybackEngineKind.selected == .mpv ? MPVPlayer() : player
+    AudioSessionCoordinator.shared.observe(engine)
     captionChange=captions.objectWillChange.sink{[weak self] _ in
       self?.lastCaptionSpan = nil
+      self?.updateClockRateIfNeeded()
       self?.objectWillChange.send()
     }
     let v = UserDefaults.standard.object(forKey: "play.rate") as? Double ?? 1
@@ -209,6 +215,7 @@ final class PlayerModel: ObservableObject {
     else {
       sponsor = []
       sponsorError = nil
+      updateClockRateIfNeeded()
       return
     }
     let gen = generation
@@ -217,6 +224,7 @@ final class PlayerModel: ObservableObject {
       if gen == generation && stamp == sponsorStamp && !Task.isCancelled {
         sponsor = entries.filter { sponsorRules.mode($0) != 4 }
         sponsorError = nil
+        updateClockRateIfNeeded()
       }
     } catch {
       if gen == generation && stamp == sponsorStamp && !Task.isCancelled {
@@ -245,6 +253,8 @@ final class PlayerModel: ObservableObject {
   private var sizeObserver: NSKeyValueObservation?
   private var observer: NSKeyValueObservation?
   private var clock: Any?
+  private var clockGeneration: UUID?
+  private var clockHighRate = false
   var queueEnd: ((VideoRepeat, () -> Bool) async -> NextPlayback)?
   private var storyCID: Int64?
   @Published private(set) var storyOptions: [StoryNode.Choice] = []
@@ -478,6 +488,7 @@ final class PlayerModel: ObservableObject {
       try Task.checkCancellation()
       guard gen == generation else { return }
       clips = info.clips
+      updateClockRateIfNeeded()
       guard let raw = info.dash, !raw.video.isEmpty else {
         _ = try info.legacy.parts
         guard let reference else { throw URLError(.badURL) }
@@ -497,8 +508,19 @@ final class PlayerModel: ObservableObject {
     }
   }
   private func startClock(_ gen: UUID) {
+    clockGeneration = gen
+    installClock(gen)
+    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+  }
+  private var clockUsesHighRate: Bool {
+    !clips.isEmpty || !sponsor.isEmpty || !cues.isEmpty
+  }
+  private func installClock(_ gen: UUID) {
+    if let clock { engine.removeTimeObserver(clock); self.clock = nil }
+    let high = clockUsesHighRate
+    clockHighRate = high
     clock = engine.addPeriodicTimeObserver(
-      forInterval: CMTime(seconds: 1.0 / 15, preferredTimescale: 600), queue: .main
+      forInterval: CMTime(seconds: high ? 1.0 / 15 : 1.0 / 4, preferredTimescale: 600), queue: .main
     ) { [weak self] _ in
       MainActor.assumeIsolated {
         guard let self, self.generation == gen, self.ready, self.pendingSeek == nil else { return }
@@ -553,8 +575,10 @@ final class PlayerModel: ObservableObject {
         }
       }
     }
-    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-
+  }
+  private func updateClockRateIfNeeded() {
+    guard let gen = clockGeneration, clock != nil else { return }
+    if clockUsesHighRate != clockHighRate { installClock(gen) }
   }
   private func open(
     _ url: URL, owner: String, indexed: Bool = false, routes: [NativeVideoRoute]? = nil,
@@ -715,7 +739,7 @@ final class PlayerModel: ObservableObject {
       try Task.checkCancellation();guard gen==generation,stamp==switchStamp,activeCID==cid,(try await AccountJar.shared.current(.role(.video))?.id ?? "")==owner else{return}
       let allowed=Set(fresh.video.filter(supportsVideo).map(\.id)).sorted(by:>)
       guard let requested=allowed.contains(quality) ? quality:preferences.preferredQuality(allowed) else{throw ServiceError("没有可播放的视频轨道")}
-      if let freshClips{clips=freshClips}
+      if let freshClips{clips=freshClips; updateClockRateIfNeeded()}
       await changeQuality(requested,candidate:fresh)
     }catch{if !Task.isCancelled,stamp==switchStamp,generation==gen{qualityError=error.localizedDescription}}
   }
@@ -1251,7 +1275,7 @@ final class PlayerModel: ObservableObject {
   private func startPlayback() {
     guard let item = engine.playbackItem else { return }
     if let playerItem = item as? AVPlayerItem, playerItem.status == .failed { return }
-    VideoTransport.activateAudioSession()
+    AudioSessionCoordinator.shared.willPlay(engine)
     engine.play()
   }
   func toggle() {
@@ -1347,7 +1371,11 @@ final class PlayerModel: ObservableObject {
     // These callbacks capture the page's bindings. A returning page installs them again.
     queueEnd = nil
     clearStory()
+    let power =
+      "时钟=\(clockHighRate ? 15 : 4)Hz 字幕=\(!cues.isEmpty) 跳过=\(!clips.isEmpty || !sponsor.isEmpty) 音频会话=\(AudioSessionCoordinator.shared.diagnosticSummary)"
+    Task { await DiagnosticJournal.shared.add("播放功耗", power) }
     stop()
+    AudioSessionCoordinator.shared.unobserve(engine)
     (engine as? MPVPlayer)?.renderer.setPageReleased(true)
   }
   private func restorePageOrStart(memory: String, owner: String, start: Double?, autoplay: Bool) {
@@ -1418,6 +1446,8 @@ final class PlayerModel: ObservableObject {
       engine.removeTimeObserver(clock)
       self.clock = nil
     }
+    clockGeneration = nil
+    clockHighRate = false
     clearItem()
     seconds = 0
     duration = 0

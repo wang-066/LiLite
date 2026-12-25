@@ -151,7 +151,7 @@ import SwiftUI
         try Task.checkCancellation()
         if fence.finish(token, perform: {
           SystemMediaControls.clearForExit()
-          try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+          AudioSessionCoordinator.shared.forceDeactivate()
           SleepAppExit.closeScenes(authorized: { fence.committed(token) }) { [weak self] error in
             Task { @MainActor in
               if fence.committed(token) { self?.exitIssue = error }

@@ -64,7 +64,15 @@ import CLiveRemux
     self.feed = feed; feedSpeed = speed
     try await feed.prime(frames: ClockAudioSupply.startup(rate: rate, channels: layout.count, speed: speed))
   }
-  func stop() { feed?.cancel(); feed = nil; started = false; engine.stop() }
+  func stop() {
+    if let feed {
+      let waits = feed.snapshot.waits
+      if waits > 0 {
+        Task { await DiagnosticJournal.shared.add("音频时钟", "producer waits=\(waits)") }
+      }
+    }
+    feed?.cancel(); feed = nil; started = false; engine.stop()
+  }
   func configurationStopped(_ object: Any?) -> Bool {
     (object as AnyObject?) === engine && started && !engine.isRunning
   }

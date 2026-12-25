@@ -19,6 +19,7 @@ enum UnreadKind: Int, CaseIterable, Identifiable {
 }
 struct UnreadTotals {
   static let allMask = 31
+  static let hideHomeBadgesKey = "badge.hideHomeAndTabs"
   static func visibleMask(_ value: Int, hideLikes: Bool) -> Int {
     (value & allMask) & (hideLikes ? ~UnreadKind.like.bit : allMask)
   }

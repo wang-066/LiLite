@@ -74,7 +74,9 @@ import UIKit
   }
   var isExternalPlaybackActive: Bool { false }
   var timeControlStatus: AVPlayer.TimeControlStatus {
-    state.paused || state.ended ? .paused : state.buffering || !state.loaded ? .waitingToPlayAtSpecifiedRate : .playing
+    state.paused || state.ended || state.failure != nil
+      ? .paused
+      : state.buffering || !state.loaded ? .waitingToPlayAtSpecifiedRate : .playing
   }
   override init() {
     let client = MPVCore()
@@ -175,7 +177,9 @@ import UIKit
       "autosync": String(PresentationMode.smoothing),
       "af": filters.isEmpty ? "" : "lavfi=[\(filters)]",
     ]
-    activateAudio()
+    configureAudio()
+    if autoplay { AudioSessionCoordinator.shared.willPlay(self) }
+    changes.send()
     let ready = renderer.prepareForLoad()
     core.load(video, audio: audio, reference: reference.absoluteString, start: start,
       paused: !autoplay, generation: item.generation, options: options, after: ready)
@@ -203,9 +207,8 @@ import UIKit
     core.set("speed", String(value))
     changes.send()
   }
-  private func activateAudio() {
+  private func configureAudio() {
     try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-    try? AVAudioSession.sharedInstance().setActive(true)
   }
   private func didPlay() {
     ListenQueue.shared.yieldPlaybackToVideo()
@@ -214,7 +217,8 @@ import UIKit
   func play() {
     guard currentItem != nil else { return }
     cancelInterruption()
-    activateAudio()
+    configureAudio()
+    AudioSessionCoordinator.shared.willPlay(self)
     if state.ended { seek(to: .zero) }
     state.paused = false
     setSpeed(normalSpeed)

@@ -124,10 +124,8 @@ import UIKit
         UIApplication.shared.applicationState != .background || VideoTransport.continuesInBackground(p)
       else { clear(); return }
       clear()
-      do {
-        try AVAudioSession.sharedInstance().setActive(true)
-        p.playImmediately(atRate: speed)
-      } catch { /* The next explicit play may activate the session again. */ }
+      AudioSessionCoordinator.shared.willPlay(p)
+      p.playImmediately(atRate: speed)
     }
   }
 }

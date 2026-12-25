@@ -51,6 +51,14 @@ extension PlaybackEngine {
       }
     }
   }
+  func playWithSession() {
+    AudioSessionCoordinator.shared.willPlay(self)
+    play()
+  }
+  func playImmediatelyWithSession(atRate rate: Float) {
+    AudioSessionCoordinator.shared.willPlay(self)
+    playImmediately(atRate: rate)
+  }
 }
 
 extension AVPlayer: PlaybackEngine {

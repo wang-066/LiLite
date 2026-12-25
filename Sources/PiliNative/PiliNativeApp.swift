@@ -14,6 +14,7 @@ import SwiftUI
   @AppStorage(HighRefreshRate.key) private var force120 = false
   @AppStorage("badge.dynamicMode") private var dynBadge = 2
   @AppStorage("badge.messageMode") private var msgBadge = 2
+  @AppStorage(UnreadTotals.hideHomeBadgesKey) private var hideHomeBadges = false
   @AppStorage("badge.messageMask") private var mask = UnreadTotals.allMask
   @AppStorage("inbox.hideLikes") private var hideLikeNotices = false
   private var visibleMask: Int { UnreadTotals.visibleMask(mask,hideLikes:hideLikeNotices) }
@@ -45,7 +46,9 @@ import SwiftUI
     WindowGroup {
       let layout = NavigationLayout.read(layoutData)
       let typeface = restoredFaceData == faceData ? TypefaceChoice.decode(faceData) : .standard
-      MainNavShell(layout: layout, badge: badge, active: $active, incoming: $incoming).id(homeRevision)
+      let tabBadge: (MainTab) -> Text? =
+        hideHomeBadges ? { _ in nil } : { tab in badge(tab) }
+      MainNavShell(layout: layout, badge: tabBadge, active: $active, incoming: $incoming).id(homeRevision)
         .onReceive(NotificationCenter.default.publisher(for: AppLinkPage.returnHome)) { _ in returnHome(layout) }
         .onChange(of: layout) { _, new in if !new.tabs.contains(active) { active = new.launch } }
         .id(

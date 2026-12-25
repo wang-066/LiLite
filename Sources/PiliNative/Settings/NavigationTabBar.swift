@@ -83,6 +83,7 @@ struct NavigationTabBarProbe: UIViewControllerRepresentable {
         return
       }
       if !hide, let picture = pinGhost(on: root, nav: nav, tabs: tabs) {
+        let ghostFrame = self.ghost?.frame ?? picture.frame
         // Lift the picture once the real bar is drawn in its place.
         let lift = { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { picture.removeFromSuperview() } }
         transition.animate(alongsideTransition: nil) { [weak self, weak nav] context in
@@ -95,6 +96,15 @@ struct NavigationTabBarProbe: UIViewControllerRepresentable {
             return
           }
           self.ghost = nil
+          if #available(iOS 26, *) {
+            // The real glass bar samples what is behind it. Keep the old bar's picture above it
+            // until the glass settles, instead of leaving the picture underneath, which makes
+            // the returning bar flash white for the lift delay.
+            picture.removeFromSuperview()
+            picture.frame = ghostFrame
+            tabs.view.addSubview(picture)
+            tabs.view.bringSubviewToFront(picture)
+          }
           bar.alpha = 1
           if #available(iOS 18, *) { tabs.setTabBarHidden(false, animated: false) }
           self.changed(false)

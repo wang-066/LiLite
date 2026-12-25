@@ -203,8 +203,6 @@ struct LivePlayer: View {
   private func expand() { guard !locked else{return};enlarged.toggle();chat.presentation(enlarged) }
   @State private var audioOnly = false
   @State private var sleepTimer = false
-  /// The stream's picture size, to lay a portrait stream out over the whole page.
-  @State private var streamSize = CGSize.zero
   @Environment(\.colorScheme) private var colorScheme
   @State private var expandedChat = false
   /// The season an official match room carries, for its 赛程 · 回放 · 选手评分 tabs.
@@ -263,15 +261,6 @@ struct LivePlayer: View {
             guard state == .playing, let room=identity?.room_id, startedRoom != room else{return}
             startedRoom=room
             if autoEnter && !systemFullscreen && !enlarged {expand()}
-          }
-          .task(id: ObjectIdentifier(player)) {
-            // The picture's size is known once the first frames decode; a portrait stream
-            // switches the page to its overlay layout.
-            while !Task.isCancelled {
-              let size = player.currentItem?.presentationSize ?? .zero
-              if size != streamSize { streamSize = size }
-              do { try await Task.sleep(for: .seconds(1)) } catch { return }
-            }
           }
       }
     } else if let error = error ?? transport.issue {
@@ -666,7 +655,7 @@ struct LivePlayer: View {
     let chatWidth = fold?.mode == .side ? max(1, w - fold!.edge - gap)
       : min(400, max(min(340, w * 0.42), w - min(0.66, max(0.56, h / w * 1.08)) * w))
     let sideHeight = min((w - chatWidth - gap) * 9 / 16, max(120, h - 96))
-    let portraitStream = tabletop == nil && h > w && streamSize.height > streamSize.width
+    let portraitStream = tabletop == nil && h > w && transport.pictureSize.height > transport.pictureSize.width
     // Where the picture goes in each layout. The player itself is always the first child of the
     // same stack: moving it between branches rebuilt it, which undid entering fullscreen.
     let picture: CGSize = enlarged ? CGSize(width: w, height: h)

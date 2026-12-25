@@ -279,7 +279,7 @@ final class OfflineDecoderSource: @unchecked Sendable {
           }
           guard !Task.isCancelled, p.currentItem === next else { return }
           PlaybackSleepTimer.shared.bind(p, item: next, handlesEnd: true)
-          if intended > 0 { p.playImmediately(atRate: intended) }
+          if intended > 0 { p.playImmediatelyWithSession(atRate: intended) }
         } catch { if !Task.isCancelled { self.issue(error.localizedDescription) } }
       }
     }

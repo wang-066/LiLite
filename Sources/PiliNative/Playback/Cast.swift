@@ -124,7 +124,7 @@ import SwiftUI
         guard await p.seek(to: value, toleranceBefore: .zero, toleranceAfter: .zero),
           p.playbackItem === i
         else { throw CastProblem.stale }
-        p.playImmediately(atRate: p.defaultRate)
+        p.playImmediatelyWithSession(atRate: p.defaultRate)
       },
       available: { [weak weakPlayer, weak original] in
         guard let p = weakPlayer, let i = original else { return false }

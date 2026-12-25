@@ -120,6 +120,7 @@ import SwiftUI
           eligible: enabled && !VideoTransport.continuesInBackground(p)
             && !ListenQueue.shared.playing && !ListenQueue.shared.loading, paused: p.rate == 0)
       {
+        AudioSessionCoordinator.shared.willPlay(p)
         p.playImmediately(atRate: rate)
       }
       r.reset()
@@ -132,6 +133,7 @@ import SwiftUI
           current: ObjectIdentifier(item),
           eligible: !ListenQueue.shared.playing && !ListenQueue.shared.loading, paused: p.rate == 0)
       {
+        AudioSessionCoordinator.shared.willPlay(p)
         p.playImmediately(atRate: rate)
       }
       r.reset()

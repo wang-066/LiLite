@@ -51,7 +51,7 @@ struct SystemMediaTitle {
     self.player = player
     if video { VideoInterruptionRecovery.shared.register(player) }
     self.title = title
-    self.play = play ?? { [weak player] in player?.play() }
+    self.play = play ?? { [weak player] in player?.playWithSession() }
     self.pause = pause ?? { [weak player] in player?.pause() }
     self.seek =
       title.live

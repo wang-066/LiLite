@@ -64,18 +64,33 @@ struct ClockAudioPrebuffer: Sendable {
 /// Exactly one detached producer owns all writes. The device callback is the sole consumer.
 /// Neither its progress nor its look-ahead depends on SwiftUI / CADisplayLink callbacks.
 final class ClockAudioFeed: @unchecked Sendable {
-  struct Snapshot: Sendable { let index: Int, ended: Bool, failed: Bool }
+  struct Snapshot: Sendable { let index: Int, ended: Bool, failed: Bool, waits: Int }
+  private static func waitForRoom(ring: DeviceRing, state: State, target: Int) async throws {
+    state.noteWait()
+    let buffered = ring.buffered
+    guard buffered > target else {
+      try await Task.sleep(for: .milliseconds(10))
+      return
+    }
+    let speed = max(0.1, state.speed())
+    let seconds = Double(buffered - target) / (Double(ring.rate) * speed)
+    let milliseconds = min(250, max(10, Int((seconds * 1_000).rounded())))
+    try await Task.sleep(for: .milliseconds(milliseconds))
+  }
   private final class State: @unchecked Sendable {
     private let lock = NSLock()
-    private var index: Int, ended = false, failed = false, speed: Double
+    private var index: Int, ended = false, failed = false, speed: Double, waits = 0
     init(index: Int, speed: Double) { self.index = index; self.speed = speed }
-    func snapshot() -> Snapshot { lock.withLock { .init(index: index, ended: ended, failed: failed) } }
+    func snapshot() -> Snapshot {
+      lock.withLock { .init(index: index, ended: ended, failed: failed, waits: waits) }
+    }
     func update(index: Int? = nil, ended: Bool = false, failed: Bool = false) {
       lock.withLock { if let index { self.index = index }; self.ended = ended; self.failed = failed }
     }
     func speed(_ value: Double? = nil) -> Double {
       lock.withLock { if let value { speed = value }; return speed }
     }
+    func noteWait() { lock.withLock { waits += 1 } }
   }
   private let state: State, work: Task<Void, Never>
   private let ring: DeviceRing
@@ -93,7 +108,10 @@ final class ClockAudioFeed: @unchecked Sendable {
           if queue.isEmpty {
             if ended { state.update(index: index, ended: true); return }
             let target = ClockAudioSupply.target(rate: ring.rate, channels: ring.channels, speed: state.speed())
-            if ring.buffered >= target { try await Task.sleep(nanoseconds: 10_000_000); continue }
+            if ring.buffered >= target {
+              try await Self.waitForRoom(ring: ring, state: state, target: target)
+              continue
+            }
             guard let part = try await source.clockPart(index) else { ended = true; continue }
             try Task.checkCancellation()
             guard part.index == index else { throw ClockFeedProblem.discontinuity }
@@ -117,7 +135,16 @@ final class ClockAudioFeed: @unchecked Sendable {
           if first > next {
             guard first - next <= ring.rate else { throw ClockFeedProblem.discontinuity }
             next += Int64(pl_clock_write(ring.value, nil, Int32(first - next)))
-            if next < first { try await Task.sleep(nanoseconds: 5_000_000); continue }
+            if next < first {
+              let target = ClockAudioSupply.target(
+                rate: ring.rate, channels: ring.channels, speed: state.speed())
+              if ring.buffered > target {
+                try await Self.waitForRoom(ring: ring, state: state, target: target)
+              } else {
+                try await Task.sleep(nanoseconds: 5_000_000)
+              }
+              continue
+            }
           }
           try Task.checkCancellation()
           let skip = Int(next - first)
@@ -132,7 +159,15 @@ final class ClockAudioFeed: @unchecked Sendable {
             else { ended = true }
             state.update(index: index)
           }
-          else { try await Task.sleep(nanoseconds: 5_000_000) }
+          else {
+            let target = ClockAudioSupply.target(
+              rate: ring.rate, channels: ring.channels, speed: state.speed())
+            if ring.buffered > target {
+              try await Self.waitForRoom(ring: ring, state: state, target: target)
+            } else {
+              try await Task.sleep(nanoseconds: 5_000_000)
+            }
+          }
         }
       } catch is CancellationError { }
       catch { if !Task.isCancelled { state.update(failed: true) } }

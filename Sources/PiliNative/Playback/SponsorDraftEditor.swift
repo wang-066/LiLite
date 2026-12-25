@@ -182,12 +182,13 @@ private struct SponsorPreview: View {
       if resume { model.engine.pause() }
     }.task(id: replay) { await run() }
       .onDisappear {
+        if let player { AudioSessionCoordinator.shared.unobserve(player) }
         player?.pause()
         player?.nativePlayer?.replaceCurrentItem(with: nil)
         (player as? MPVPlayer)?.stop()
         player = nil
         if resume, source == model.timeline.source {
-          model.engine.playImmediately(atRate: model.rate)
+          model.engine.playImmediatelyWithSession(atRate: model.rate)
         }
       }
   }
@@ -198,13 +199,17 @@ private struct SponsorPreview: View {
     }
     do {
       let range = try draft.range(duration: model.duration)
-      player?.pause()
+      if let player {
+        player.pause()
+        AudioSessionCoordinator.shared.unobserve(player)
+      }
       let next: any PlaybackEngine
       if let native = item as? AVPlayerItem { next = AVPlayer(playerItem: AVPlayerItem(asset: native.asset)) }
       else if let copy = (model.engine as? MPVPlayer)?.previewCopy() { next = copy }
       else { throw ServiceError("没有可预览的视频") }
       self.player = next
       let player = next
+      AudioSessionCoordinator.shared.observe(player)
       player.isMuted = false
       for _ in 0..<400 where !player.playbackReady {
         try await Task.sleep(for: .milliseconds(50))
@@ -219,7 +224,7 @@ private struct SponsorPreview: View {
           toleranceAfter: .zero)
       }
       guard await seek(begin), !Task.isCancelled else { return }
-      player.play()
+      player.playWithSession()
       var crossed = false
       while !Task.isCancelled {
         try await Task.sleep(for: .milliseconds(65))

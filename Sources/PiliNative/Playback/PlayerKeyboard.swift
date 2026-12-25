@@ -186,7 +186,7 @@ struct PlayerKeyboard: ViewModifier {
           to: .init(seconds: goal, preferredTimescale: 600), toleranceBefore: .zero,
           toleranceAfter: .zero), i === player.playbackItem
         {
-          player.playImmediately(atRate: player.defaultRate)
+          player.playImmediatelyWithSession(atRate: player.defaultRate)
         }
       }
     }
@@ -220,7 +220,7 @@ struct PlayerKeyboard: ViewModifier {
         } else if player.rate != 0 {
           player.pause()
         } else {
-          player.play()
+          player.playWithSession()
         }
       case .fullscreen: fullscreen?()
       case .bullets: bullets?()
@@ -397,7 +397,7 @@ struct PlayerKeyboard: ViewModifier {
           if let prior, composeScope == scope, prior === player.playbackItem, scene == .active,
             player.rate == 0
           {
-            player.playImmediately(atRate: player.defaultRate)
+            player.playImmediatelyWithSession(atRate: player.defaultRate)
           }
         }
       ) {

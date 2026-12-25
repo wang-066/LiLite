@@ -4,8 +4,11 @@ import SwiftUI
 
 @MainActor final class NativeLivePlayback: ObservableObject {
   @Published private(set) var player: AVPlayer?
+  @Published private(set) var pictureSize = CGSize.zero
   private var onlyAudio = false
   private var audioRenderObserver: NSKeyValueObservation?
+  private var itemObserver: NSKeyValueObservation?
+  private var sizeObserver: NSKeyValueObservation?
   @Published private(set) var issue: String?
   @Published private(set) var variants = [LiveVariant]()
   @Published private(set) var format: LiveFormat?
@@ -90,7 +93,9 @@ import SwiftUI
   }
   var selected: LiveVariant? { variants.first { $0.id == format } }
   func open(_ source: LiveSource, room: Int64, audioOnly: Bool = false, title: String, artist: String? = nil, cover: URL? = nil) {
+    let roomChanged = self.room != room
     stop()
+    if roomChanged { pictureSize = .zero }
     lastRestart = nil
     restarts = 0
     preferredAudio = nil
@@ -188,6 +193,10 @@ import SwiftUI
               PlaybackSleepTimer.shared.bind(p, item: item, live: true)
               systemMedia.bind(p, title: roomMetadata)
               player = p
+              observeItem(p.currentItem)
+              itemObserver = p.observe(\.currentItem, options: [.initial, .new]) { [weak self, weak p] _, _ in
+                Task { @MainActor in self?.observeItem(p?.currentItem) }
+              }
               if onlyAudio {
                 audioRenderObserver = item.observe(\.tracks, options:[.initial,.new]) { [weak self,weak item] _,_ in
                   Task { @MainActor in
@@ -205,6 +214,7 @@ import SwiftUI
                 forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
               ) { _ in Task { @MainActor in finished = true } }
               defer { NotificationCenter.default.removeObserver(notice) }
+              AudioSessionCoordinator.shared.willPlay(p)
               p.play()
               let clock = ContinuousClock()
               var last = clock.now
@@ -277,7 +287,23 @@ import SwiftUI
       }
     }
   }
+  private func observeItem(_ item: AVPlayerItem?) {
+    sizeObserver?.invalidate()
+    sizeObserver = nil
+    guard let item else { return }
+    sizeObserver = item.observe(\.presentationSize, options: [.initial, .new]) { [weak self] item, _ in
+      let size = item.presentationSize
+      Task { @MainActor in
+        guard let self, size.width > 0, size.height > 0, size != self.pictureSize else { return }
+        self.pictureSize = size
+      }
+    }
+  }
   private func clearPlayer() {
+    itemObserver?.invalidate()
+    itemObserver = nil
+    sizeObserver?.invalidate()
+    sizeObserver = nil
     audioRenderObserver = nil
     audioTracks = []
     selectedAudio = nil
@@ -288,6 +314,7 @@ import SwiftUI
       PlaybackSleepTimer.shared.unbind(p)
       p.pause()
       p.replaceCurrentItem(with: nil)
+      AudioSessionCoordinator.shared.unobserve(p)
     }
     player = nil
     bridge?.stop()

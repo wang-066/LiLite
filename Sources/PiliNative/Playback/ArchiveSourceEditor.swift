@@ -23,7 +23,7 @@ private struct IndependentMovie:View {
         if !DecoderPreference.allowsSystemFallback{
           let result=try await ProgressiveDecoderBridge.independent(media.video,audio:media.audio,owner:media.owner)
           guard !Task.isCancelled else{result.bridge.close();return}
-          bridge=result.bridge;let p=AVPlayer(url:result.url);player=p;p.play();return
+          bridge=result.bridge;let p=AVPlayer(url:result.url);player=p;AudioSessionCoordinator.shared.observe(p);p.playWithSession();return
         }
         let opts:[String:Any]=[AVURLAssetHTTPCookiesKey:[HTTPCookie]()]
         let video=AVURLAsset(url:media.video,options:opts)
@@ -48,9 +48,9 @@ private struct IndependentMovie:View {
         }else{asset=video}
         try Task.checkCancellation()
         let item=AVPlayerItem(asset:asset)
-        let p=AVPlayer(playerItem:item);ItemAudioGain.attach(item);player=p;p.play()
+        let p=AVPlayer(playerItem:item);ItemAudioGain.attach(item);player=p;AudioSessionCoordinator.shared.observe(p);p.playWithSession()
       }catch{if !Task.isCancelled{issue=(error as? ServiceError)?.localizedDescription ?? "暂时无法播放这个媒体地址"}}
-    }.onDisappear{player?.pause();player?.replaceCurrentItem(with:nil);player=nil;bridge?.close();bridge=nil}
+    }.onDisappear{if let player { AudioSessionCoordinator.shared.unobserve(player) };player?.pause();player?.replaceCurrentItem(with:nil);player=nil;bridge?.close();bridge=nil}
   }
 }
 struct ArchiveSourceEditor:View{
@@ -90,7 +90,7 @@ struct ArchiveSourceEditor:View{
     .onChange(of:accounts.state.owner(.role(.video)) ?? ""){_,_ in media=nil;paused=nil;dismiss()}
     .onChange(of:model.timeline.source?.cid){_,_ in media=nil;paused=nil;dismiss()}
     .piliFullScreenCover(item:$media,onDismiss:{
-      if UIApplication.shared.applicationState == .active,let old=paused,old===model.engine.playbackItem,model.addressGrant?.key==grant.key{model.engine.playImmediately(atRate:model.rate)};paused=nil
+      if UIApplication.shared.applicationState == .active,let old=paused,old===model.engine.playbackItem,model.addressGrant?.key==grant.key{model.engine.playImmediatelyWithSession(atRate:model.rate)};paused=nil
     }){IndependentMovie(media:$0)}
   }
   private func field(_ label:String,_ value:Binding<String>,_ addresses:[URL])->some View{

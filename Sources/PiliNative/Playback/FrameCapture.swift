@@ -205,7 +205,7 @@ import UniformTypeIdentifiers
       throw ServiceError("动图录制设置无效")
     }
     let startPaused = player.rate == 0
-    if startPaused { player.play() }
+    if startPaused { player.playWithSession() }
     defer { if startPaused && player.currentItem === item { player.pause() } }
     var timing = CaptureTiming(seconds: Double(length), fps: fps)
     var frames = [URL]()

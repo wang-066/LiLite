@@ -93,11 +93,15 @@ struct BadgePreferences: View {
   @AppStorage("badge.messageMask") private var mask = UnreadTotals.allMask
   @AppStorage("badge.periodic") private var check = true
   @AppStorage("badge.minutes") private var minutes = 5
+  @AppStorage(UnreadTotals.hideHomeBadgesKey) private var hideHomeBadges = false
   var body: some View {
     Form {
       Section("角标") {
         picker("动态", value: $dyn)
         picker("消息", value: $msg)
+        SettingToggle(
+          title: "隐藏首页和底栏未读角标", symbol: "bell.slash", color: .red,
+          isOn: $hideHomeBadges)
       }.settingAnchor("BadgePreferences/角标")
       Section("计入消息未读数") {
         ForEach(UnreadKind.allCases) { kind in

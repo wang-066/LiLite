@@ -406,9 +406,10 @@ private struct HomeBellItem: View {
   @EnvironmentObject private var accounts: AccountContext
   @EnvironmentObject private var indicators: UnreadIndicators
   @AppStorage("badge.messageMode") private var messageMode = 2
+  @AppStorage(UnreadTotals.hideHomeBadgesKey) private var hideHomeBadges = false
   var body: some View {
     if accounts.state.active != nil {
-      let unread = UnreadTotals.label(indicators.count(for: accounts.state.active, messages: true), mode: messageMode)
+      let unread: String? = hideHomeBadges ? nil : UnreadTotals.label(indicators.count(for: accounts.state.active, messages: true), mode: messageMode)
       NavigationLink {
         Inbox()
       } label: {

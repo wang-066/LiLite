@@ -113,7 +113,10 @@ struct ListenTrack: Codable, Identifiable, Equatable {
   private var restoreTask: Task<Void, Never>?
   private var restoreActions: [@MainActor () -> Void] = []
   private var queueWrite: Task<Void, Never>?
-  private init() { player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible }
+  private init() {
+    player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+    AudioSessionCoordinator.shared.observe(player)
+  }
   func activate(account: String?) {
     let key = "audio.queue." + (account ?? "guest")
     guard key != scope else { return }
@@ -167,6 +170,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     speed = (min(2, max(0.5, v)) * 10).rounded() / 10
     player.defaultRate = Float(speed)
     if wantsSound && !loading && !interruptionGate.interrupted {
+      AudioSessionCoordinator.shared.willPlay(player)
       player.playImmediately(atRate: Float(speed))
     }
     metadata()
@@ -317,8 +321,6 @@ struct ListenTrack: Codable, Identifiable, Equatable {
       if let t = tracks.first { playRow(t, local: true) }
       return
     }
-    do { try AVAudioSession.sharedInstance().setActive(true) }
-    catch { pause(); issue = error.localizedDescription; return }
     wantsSound = true
     if loading { return }
     if issue != nil || player.currentItem == nil {
@@ -330,6 +332,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
       bindSleep(item)
     }
     interruptionGate.invalidate()
+    AudioSessionCoordinator.shared.willPlay(player)
     player.playImmediately(atRate: Float(speed))
     playing = true
     metadata()
@@ -461,7 +464,6 @@ struct ListenTrack: Codable, Identifiable, Equatable {
         guard epoch == token, !Task.isCancelled else { return }
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback, mode: .default)
-        if wantsSound { try session.setActive(true) }
         media = source
         if track.songID == nil {
           var fields = ["cid": String(track.cid), "type": "3", "bvid": track.bvid]
@@ -627,6 +629,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
           self.loading = false
           self.bindSleep(item)
           if self.wantsSound {
+            AudioSessionCoordinator.shared.willPlay(self.player)
             self.player.playImmediately(atRate: Float(self.speed))
             self.playing = true
           }
@@ -722,7 +725,6 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     rateObserver = nil
     sessionEvents?.close()
     sessionEvents = nil
-    let owned = systemMedia.ownsSession
     systemMedia.close()
     partsTask?.cancel()
     partsTask = nil
@@ -736,9 +738,6 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     wantsSound = false
     if let periodic { player.removeTimeObserver(periodic) }
     periodic = nil
-    if current != nil && owned {
-      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    }
     current = nil
     clock = 0
     duration = 0

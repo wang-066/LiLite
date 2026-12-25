@@ -888,7 +888,7 @@ struct Theater: View {
       toggle()
       return
     }
-    if player.timeControlStatus == .paused { player.play() } else { player.pause() }
+    if player.timeControlStatus == .paused { player.playWithSession() } else { player.pause() }
   }
   private func resetZoom() {
     zoom = ViewportZoom()

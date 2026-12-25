@@ -162,6 +162,7 @@ struct OfflinePlayer: View {
       }
       PlaybackSleepTimer.shared.unbind(player)
       OfflineDecoderItem.stop(player)
+      AudioSessionCoordinator.shared.unobserve(player)
       player.pause(); player.replaceCurrentItem(with: nil)
     }
     systemMedia.close(); player = nil; resumeID = nil
@@ -349,7 +350,7 @@ struct OfflinePlayer: View {
             }
           }
         } }
-        p.playImmediately(atRate:p.defaultRate)
+        p.playImmediatelyWithSession(atRate:p.defaultRate)
         let saved = await OfflineExtras.captions(dir)
         try Task.checkCancellation()
         await captions.offline(saved)
@@ -370,7 +371,7 @@ struct OfflinePlayer: View {
       case .pause: break
       case .one:
         seek(player, 0)
-        player.play()
+        player.playWithSession()
       case .order, .related: next?()
       case .cycle:
         if let next {
@@ -379,7 +380,7 @@ struct OfflinePlayer: View {
           rewindList()
         } else {
           seek(player, 0)
-          player.play()
+          player.playWithSession()
         }
       }
     }.onChange(of: sessionPrefs.background) { _, v in
